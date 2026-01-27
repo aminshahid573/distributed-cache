@@ -1,0 +1,212 @@
+syntax = "proto3";
+
+package cache.v1;
+
+option go_package = "github.com/faisal/distributed-cache/proto/cache/v1;cachev1";
+
+// CacheService provides cache operations.
+service CacheService {
+  // Get retrieves a value by key.
+  rpc Get(GetRequest) returns (GetResponse);
+  
+  // Set stores a value with optional TTL.
+  rpc Set(SetRequest) returns (SetResponse);
+  
+  // Delete removes a key from the cache.
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  
+  // MultiGet retrieves multiple values by keys.
+  rpc MultiGet(MultiGetRequest) returns (MultiGetResponse);
+  
+  // MultiSet stores multiple key-value pairs.
+  rpc MultiSet(MultiSetRequest) returns (MultiSetResponse);
+  
+  // Keys returns keys matching a pattern.
+  rpc Keys(KeysRequest) returns (KeysResponse);
+  
+  // Stats returns cache statistics.
+  rpc Stats(StatsRequest) returns (StatsResponse);
+}
+
+// ReadConsistency specifies the consistency level for reads.
+enum ReadConsistency {
+  // READ_LOCAL reads from any node that has the key (fastest, may be stale).
+  READ_LOCAL = 0;
+  
+  // READ_PRIMARY reads from the primary node for the key.
+  READ_PRIMARY = 1;
+}
+
+// GetRequest is the request for Get RPC.
+message GetRequest {
+  // key is the cache key to retrieve.
+  string key = 1;
+  
+  // consistency specifies the read consistency level.
+  ReadConsistency consistency = 2;
+}
+
+// GetResponse is the response for Get RPC.
+message GetResponse {
+  // value is the cached value.
+  bytes value = 1;
+  
+  // found indicates whether the key was found.
+  bool found = 2;
+  
+  // version is the version of the value (for CAS operations).
+  uint64 version = 3;
+  
+  // ttl_remaining_ms is the remaining TTL in milliseconds (-1 if no TTL).
+  int64 ttl_remaining_ms = 4;
+}
+
+// SetRequest is the request for Set RPC.
+message SetRequest {
+  // key is the cache key to set.
+  string key = 1;
+  
+  // value is the value to cache.
+  bytes value = 2;
+  
+  // ttl_ms is the TTL in milliseconds (0 = no expiration).
+  int64 ttl_ms = 3;
+  
+  // expected_version for CAS operation (0 = no CAS).
+  uint64 expected_version = 4;
+}
+
+// CASResult indicates the result of a compare-and-set operation.
+enum CASResult {
+  // CAS_NOT_APPLIED means CAS was not requested.
+  CAS_NOT_APPLIED = 0;
+  
+  // CAS_SUCCESS means the CAS operation succeeded.
+  CAS_SUCCESS = 1;
+  
+  // CAS_VERSION_MISMATCH means the expected version did not match.
+  CAS_VERSION_MISMATCH = 2;
+  
+  // CAS_KEY_NOT_FOUND means the key did not exist for CAS.
+  CAS_KEY_NOT_FOUND = 3;
+}
+
+// SetResponse is the response for Set RPC.
+message SetResponse {
+  // success indicates whether the operation succeeded.
+  bool success = 1;
+  
+  // version is the new version of the value.
+  uint64 version = 2;
+  
+  // cas_result is the result if CAS was requested.
+  CASResult cas_result = 3;
+}
+
+// DeleteRequest is the request for Delete RPC.
+message DeleteRequest {
+  // key is the cache key to delete.
+  string key = 1;
+}
+
+// DeleteResponse is the response for Delete RPC.
+message DeleteResponse {
+  // deleted indicates whether the key was deleted.
+  bool deleted = 1;
+}
+
+// MultiGetRequest is the request for MultiGet RPC.
+message MultiGetRequest {
+  // keys is the list of cache keys to retrieve.
+  repeated string keys = 1;
+  
+  // consistency specifies the read consistency level.
+  ReadConsistency consistency = 2;
+}
+
+// MultiGetResponse is the response for MultiGet RPC.
+message MultiGetResponse {
+  // items maps keys to their values.
+  map<string, CacheItem> items = 1;
+}
+
+// CacheItem represents a cached item with metadata.
+message CacheItem {
+  // value is the cached value.
+  bytes value = 1;
+  
+  // version is the version of the value.
+  uint64 version = 2;
+  
+  // ttl_remaining_ms is the remaining TTL in milliseconds.
+  int64 ttl_remaining_ms = 3;
+}
+
+// MultiSetRequest is the request for MultiSet RPC.
+message MultiSetRequest {
+  // items is the list of items to set.
+  repeated SetItem items = 1;
+}
+
+// SetItem represents an item to set in MultiSet.
+message SetItem {
+  // key is the cache key.
+  string key = 1;
+  
+  // value is the value to cache.
+  bytes value = 2;
+  
+  // ttl_ms is the TTL in milliseconds (0 = no expiration).
+  int64 ttl_ms = 3;
+}
+
+// MultiSetResponse is the response for MultiSet RPC.
+message MultiSetResponse {
+  // success indicates whether all operations succeeded.
+  bool success = 1;
+  
+  // failed_keys lists keys that failed to set.
+  repeated string failed_keys = 2;
+}
+
+// KeysRequest is the request for Keys RPC.
+message KeysRequest {
+  // pattern is the glob pattern to match keys (e.g., "user:*").
+  string pattern = 1;
+  
+  // limit is the maximum number of keys to return.
+  int32 limit = 2;
+}
+
+// KeysResponse is the response for Keys RPC.
+message KeysResponse {
+  // keys is the list of matching keys.
+  repeated string keys = 1;
+}
+
+// StatsRequest is the request for Stats RPC.
+message StatsRequest {}
+
+// StatsResponse is the response for Stats RPC.
+message StatsResponse {
+  // entries is the total number of cache entries.
+  int64 entries = 1;
+  
+  // memory_bytes is the memory used by the cache.
+  int64 memory_bytes = 2;
+  
+  // max_memory_bytes is the maximum memory limit.
+  int64 max_memory_bytes = 3;
+  
+  // hits is the total number of cache hits.
+  int64 hits = 4;
+  
+  // misses is the total number of cache misses.
+  int64 misses = 5;
+  
+  // evictions is the total number of evictions.
+  int64 evictions = 6;
+  
+  // uptime_seconds is the node uptime in seconds.
+  int64 uptime_seconds = 7;
+}

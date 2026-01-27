@@ -1,0 +1,269 @@
+syntax = "proto3";
+
+package cache.v1;
+
+option go_package = "github.com/faisal/distributed-cache/proto/cache/v1;cachev1";
+
+// ClusterService provides cluster management operations.
+service ClusterService {
+  // GetClusterInfo returns information about the cluster.
+  rpc GetClusterInfo(GetClusterInfoRequest) returns (GetClusterInfoResponse);
+  
+  // GetNodes returns the list of cluster nodes.
+  rpc GetNodes(GetNodesRequest) returns (GetNodesResponse);
+}
+
+// InternalService provides node-to-node communication.
+service InternalService {
+  // ForwardGet forwards a Get request to the primary node.
+  rpc ForwardGet(ForwardGetRequest) returns (ForwardGetResponse);
+  
+  // ForwardSet forwards a Set request to the primary node.
+  rpc ForwardSet(ForwardSetRequest) returns (ForwardSetResponse);
+  
+  // Replicate sends replication events to replica nodes.
+  rpc Replicate(ReplicateRequest) returns (ReplicateResponse);
+  
+  // Ping checks if a node is alive.
+  rpc Ping(PingRequest) returns (PingResponse);
+  
+  // PingReq requests an indirect ping through this node.
+  rpc PingReq(PingReqRequest) returns (PingReqResponse);
+  
+  // Sync synchronizes state between nodes (anti-entropy).
+  rpc Sync(SyncRequest) returns (SyncResponse);
+}
+
+// NodeState represents the state of a cluster node.
+enum NodeState {
+  // NODE_UNKNOWN is the default unknown state.
+  NODE_UNKNOWN = 0;
+  
+  // NODE_ALIVE means the node is healthy.
+  NODE_ALIVE = 1;
+  
+  // NODE_SUSPECT means the node may be failing.
+  NODE_SUSPECT = 2;
+  
+  // NODE_DEAD means the node is considered dead.
+  NODE_DEAD = 3;
+  
+  // NODE_LEFT means the node has gracefully left.
+  NODE_LEFT = 4;
+}
+
+// NodeInfo contains information about a cluster node.
+message NodeInfo {
+  // id is the unique node identifier.
+  string id = 1;
+  
+  // addr is the node's address for gossip.
+  string addr = 2;
+  
+  // grpc_addr is the node's gRPC address.
+  string grpc_addr = 3;
+  
+  // http_addr is the node's HTTP address.
+  string http_addr = 4;
+  
+  // state is the node's current state.
+  NodeState state = 5;
+  
+  // last_seen is the Unix timestamp of last contact.
+  int64 last_seen = 6;
+}
+
+// GetClusterInfoRequest is the request for GetClusterInfo RPC.
+message GetClusterInfoRequest {}
+
+// GetClusterInfoResponse is the response for GetClusterInfo RPC.
+message GetClusterInfoResponse {
+  // cluster_size is the number of nodes in the cluster.
+  int32 cluster_size = 1;
+  
+  // healthy_nodes is the number of healthy nodes.
+  int32 healthy_nodes = 2;
+  
+  // replication_factor is the configured replication factor.
+  int32 replication_factor = 3;
+  
+  // local_node is information about this node.
+  NodeInfo local_node = 4;
+}
+
+// GetNodesRequest is the request for GetNodes RPC.
+message GetNodesRequest {
+  // include_dead includes dead nodes in the response.
+  bool include_dead = 1;
+}
+
+// GetNodesResponse is the response for GetNodes RPC.
+message GetNodesResponse {
+  // nodes is the list of cluster nodes.
+  repeated NodeInfo nodes = 1;
+}
+
+// ForwardGetRequest is the request for ForwardGet RPC.
+message ForwardGetRequest {
+  // key is the cache key.
+  string key = 1;
+}
+
+// ForwardGetResponse is the response for ForwardGet RPC.
+message ForwardGetResponse {
+  // value is the cached value.
+  bytes value = 1;
+  
+  // found indicates whether the key was found.
+  bool found = 2;
+  
+  // version is the value version.
+  uint64 version = 3;
+  
+  // ttl_remaining_ms is the remaining TTL.
+  int64 ttl_remaining_ms = 4;
+}
+
+// ForwardSetRequest is the request for ForwardSet RPC.
+message ForwardSetRequest {
+  // key is the cache key.
+  string key = 1;
+  
+  // value is the value to cache.
+  bytes value = 2;
+  
+  // ttl_ms is the TTL in milliseconds.
+  int64 ttl_ms = 3;
+  
+  // expected_version for CAS.
+  uint64 expected_version = 4;
+}
+
+// ForwardSetResponse is the response for ForwardSet RPC.
+message ForwardSetResponse {
+  // success indicates whether the operation succeeded.
+  bool success = 1;
+  
+  // version is the new value version.
+  uint64 version = 2;
+  
+  // cas_result is the CAS result if applicable.
+  CASResult cas_result = 3;
+}
+
+// ReplicationEventType is the type of replication event.
+enum ReplicationEventType {
+  // REPLICATION_SET is a set event.
+  REPLICATION_SET = 0;
+  
+  // REPLICATION_DELETE is a delete event.
+  REPLICATION_DELETE = 1;
+}
+
+// ReplicationEvent represents a single replication event.
+message ReplicationEvent {
+  // type is the event type.
+  ReplicationEventType type = 1;
+  
+  // key is the cache key.
+  string key = 2;
+  
+  // value is the value (for SET events).
+  bytes value = 3;
+  
+  // version is the value version.
+  uint64 version = 4;
+  
+  // ttl_ms is the TTL in milliseconds.
+  int64 ttl_ms = 5;
+  
+  // timestamp is when the event occurred.
+  int64 timestamp = 6;
+}
+
+// ReplicateRequest is the request for Replicate RPC.
+message ReplicateRequest {
+  // source_node is the node sending the replication.
+  string source_node = 1;
+  
+  // events is the list of replication events.
+  repeated ReplicationEvent events = 2;
+}
+
+// ReplicateResponse is the response for Replicate RPC.
+message ReplicateResponse {
+  // success indicates whether replication succeeded.
+  bool success = 1;
+  
+  // applied is the number of events applied.
+  int32 applied = 2;
+}
+
+// PingRequest is the request for Ping RPC.
+message PingRequest {
+  // source_node is the pinging node.
+  string source_node = 1;
+  
+  // sequence is the ping sequence number.
+  uint64 sequence = 2;
+}
+
+// PingResponse is the response for Ping RPC.
+message PingResponse {
+  // ack indicates the ping was received.
+  bool ack = 1;
+  
+  // sequence is the echoed sequence number.
+  uint64 sequence = 2;
+}
+
+// PingReqRequest is the request for indirect ping.
+message PingReqRequest {
+  // source_node is the originating node.
+  string source_node = 1;
+  
+  // target_node is the node to ping.
+  string target_node = 2;
+  
+  // sequence is the ping sequence number.
+  uint64 sequence = 3;
+}
+
+// PingReqResponse is the response for indirect ping.
+message PingReqResponse {
+  // ack indicates whether target responded.
+  bool ack = 1;
+  
+  // sequence is the echoed sequence number.
+  uint64 sequence = 2;
+}
+
+// SyncRequest is the request for state synchronization.
+message SyncRequest {
+  // source_node is the requesting node.
+  string source_node = 1;
+  
+  // keys is the list of keys to sync (empty = full sync).
+  repeated string keys = 2;
+}
+
+// SyncResponse is the response for state synchronization.
+message SyncResponse {
+  // items is the list of cache items to sync.
+  repeated SyncItem items = 1;
+}
+
+// SyncItem is a cache item for synchronization.
+message SyncItem {
+  // key is the cache key.
+  string key = 1;
+  
+  // value is the cached value.
+  bytes value = 2;
+  
+  // version is the value version.
+  uint64 version = 3;
+  
+  // ttl_remaining_ms is the remaining TTL.
+  int64 ttl_remaining_ms = 4;
+}
