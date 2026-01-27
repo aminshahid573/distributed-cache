@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package cache.v1;
 
-option go_package = "github.com/faisal/distributed-cache/proto/cache/v1;cachev1";
+option go_package = "github.com/aminshahid573/distributed-cache/proto/cache/v1;cachev1";
 
 // CacheService provides cache operations.
 service CacheService {

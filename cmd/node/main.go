@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/faisal/distributed-cache/internal/config"
+	"github.com/aminshahid573/distributed-cache/internal/config"
 )
 
 func main() {
