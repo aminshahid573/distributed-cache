@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 )
 
@@ -105,6 +106,7 @@ func (s *GRPCServer) Start() error {
 	cachev1.RegisterCacheServiceServer(s.server, s)
 	cachev1.RegisterClusterServiceServer(s.server, s)
 	cachev1.RegisterInternalServiceServer(s.server, s)
+	reflection.Register(s.server)
 
 	s.logger.Info("starting gRPC server", slog.Int("port", s.port))
 
