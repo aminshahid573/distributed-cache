@@ -1,7 +1,7 @@
 # Distributed In-Memory Cache
 
 A distributed, in-memory cache system written in Go. Designed for low-latency data access, horizontal scalability, and fault tolerance.
-
+> [Research References](./docs/Research-refrence.md)
 ## Features
 
 - **Low Latency**: Microsecond-level read operations

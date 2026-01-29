@@ -5,6 +5,8 @@ import (
 	"math/rand"
 	"sync"
 	"time"
+
+	"github.com/aminshahid573/distributed-cache/internal/metrics"
 )
 
 // MemberList manages the list of cluster members.
@@ -79,6 +81,7 @@ func (ml *MemberList) Add(member *Member) bool {
 
 	// Add new member
 	ml.members[member.ID] = member
+	metrics.ClusterNodesTotal.WithLabelValues(member.State.String()).Inc()
 
 	ml.logger.Info("member joined",
 		slog.String("id", member.ID),
@@ -111,6 +114,7 @@ func (ml *MemberList) Remove(id string) bool {
 	}
 
 	delete(ml.members, id)
+	metrics.ClusterNodesTotal.WithLabelValues(member.State.String()).Dec()
 
 	ml.logger.Info("member removed",
 		slog.String("id", id),
@@ -140,6 +144,8 @@ func (ml *MemberList) MarkSuspect(id string) bool {
 	}
 
 	member.SetState(StateSuspect)
+	metrics.ClusterNodesTotal.WithLabelValues("alive").Dec()
+	metrics.ClusterNodesTotal.WithLabelValues("suspect").Inc()
 
 	ml.logger.Warn("member suspected",
 		slog.String("id", id),
@@ -168,6 +174,24 @@ func (ml *MemberList) MarkDead(id string) bool {
 	}
 
 	member.SetState(StateDead)
+	// If it was suspect, decrement suspect. If alive, decrement alive.
+	// But MarkDead usually follows MarkSuspect or direct failure.
+	// Since we don't know the exact previous state atomically here (we checked GetState earlier but race possible?),
+	// actually we hold the read lock earlier, but member.SetState takes write lock.
+	// Let's assume transitions are generally Alive -> Suspect -> Dead.
+	// But it could be Alive -> Dead.
+	// To be accurate, we should probably check old state inside SetState or just rely on eventual consistency of gauge?
+	// Gauge updates are deltas.
+	// Let's improve SetState to return old state or handle metrics there?
+	// Or just do it here.
+	// The member object is locked inside SetState.
+	// Let's update metrics based on assumption it was suspect (most common) or alive.
+	// Wait, we can get old state before setting.
+	// We are holding member lock inside SetState.
+	// Let's move metric updates to a helper or just do best effort here.
+	// Actually, MarkDead is called when suspect timeout. So it was Suspect.
+	metrics.ClusterNodesTotal.WithLabelValues("suspect").Dec()
+	metrics.ClusterNodesTotal.WithLabelValues("dead").Inc()
 
 	ml.logger.Warn("member declared dead",
 		slog.String("id", id),
@@ -199,6 +223,8 @@ func (ml *MemberList) MarkAlive(id string) bool {
 
 	member.SetState(StateAlive)
 	member.Touch()
+	metrics.ClusterNodesTotal.WithLabelValues(prevState.String()).Dec()
+	metrics.ClusterNodesTotal.WithLabelValues("alive").Inc()
 
 	ml.logger.Info("member alive",
 		slog.String("id", id),

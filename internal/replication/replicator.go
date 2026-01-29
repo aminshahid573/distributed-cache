@@ -7,6 +7,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/aminshahid573/distributed-cache/internal/metrics"
 )
 
 // EventType is the type of replication event.
@@ -136,9 +138,11 @@ func (r *Replicator) Queue(event ReplicationEvent) error {
 	select {
 	case r.queue <- event:
 		r.queueSize.Add(1)
+		metrics.ReplicationQueueSize.Inc()
 		return nil
 	default:
 		r.errors.Add(1)
+		metrics.ReplicationErrors.Inc()
 		return errors.New("replication queue full")
 	}
 }
@@ -152,6 +156,7 @@ func (r *Replicator) worker(id int) {
 			return
 		case event := <-r.queue:
 			r.queueSize.Add(-1)
+			metrics.ReplicationQueueSize.Dec()
 			r.processEvent(event)
 		}
 	}
@@ -161,6 +166,7 @@ func (r *Replicator) processEvent(event ReplicationEvent) {
 	// Calculate lag
 	lag := time.Since(event.Timestamp).Milliseconds()
 	r.lag.Store(lag)
+	metrics.ReplicationLag.Set(float64(lag) / 1000.0) // Convert ms to seconds
 
 	var err error
 	for i := 0; i <= r.config.RetryAttempts; i++ {
@@ -184,6 +190,7 @@ func (r *Replicator) processEvent(event ReplicationEvent) {
 		slog.String("error", err.Error()),
 	)
 	r.errors.Add(1)
+	metrics.ReplicationErrors.Inc()
 }
 
 // Stats returns replication statistics.

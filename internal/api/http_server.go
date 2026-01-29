@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aminshahid573/distributed-cache/internal/node"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 // HTTPServer implements the HTTP API.
@@ -44,6 +45,7 @@ func NewHTTPServer(node *node.Node, port int, logger *slog.Logger) *HTTPServer {
 
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /ready", s.handleReady)
+	mux.Handle("GET /metrics", promhttp.Handler())
 
 	return s
 }

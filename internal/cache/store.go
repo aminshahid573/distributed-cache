@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/aminshahid573/distributed-cache/internal/eviction"
+	"github.com/aminshahid573/distributed-cache/internal/metrics"
 )
 
 // Common errors returned by the cache store.
@@ -169,6 +170,8 @@ func (s *Store) Get(ctx context.Context, key string) ([]byte, bool) {
 	entry, ok := shard.items[key]
 	if !ok {
 		s.misses.Add(1)
+		metrics.CacheMissesTotal.Inc()
+		metrics.CacheOperationsTotal.WithLabelValues("get", "miss").Inc()
 		return nil, false
 	}
 
@@ -176,6 +179,8 @@ func (s *Store) Get(ctx context.Context, key string) ([]byte, bool) {
 		s.deleteEntryLocked(shard, key)
 		s.misses.Add(1)
 		s.expirations.Add(1)
+		metrics.CacheMissesTotal.Inc()
+		metrics.CacheOperationsTotal.WithLabelValues("get", "miss_expired").Inc()
 		return nil, false
 	}
 
@@ -184,6 +189,8 @@ func (s *Store) Get(ctx context.Context, key string) ([]byte, bool) {
 	shard.eviction.OnAccess(key)
 
 	s.hits.Add(1)
+	metrics.CacheHitsTotal.Inc()
+	metrics.CacheOperationsTotal.WithLabelValues("get", "hit").Inc()
 
 	// Return a copy of the value to prevent mutation
 	result := make([]byte, len(entry.Value))
@@ -243,6 +250,7 @@ func (s *Store) Set(ctx context.Context, key string, value []byte, ttl time.Dura
 	if entry, ok := shard.items[key]; ok {
 		s.updateEntryLocked(shard, entry, value, size, ttl)
 		s.sets.Add(1)
+		metrics.CacheOperationsTotal.WithLabelValues("set", "success").Inc()
 		return entry.Version, nil
 	}
 
@@ -276,6 +284,9 @@ func (s *Store) Set(ctx context.Context, key string, value []byte, ttl time.Dura
 	shard.eviction.OnAdd(key, size)
 	shard.sizeBytes += size
 	s.sets.Add(1)
+	metrics.CacheOperationsTotal.WithLabelValues("set", "success").Inc()
+	metrics.CacheEntriesTotal.Inc()
+	metrics.CacheMemoryBytes.Add(float64(size))
 
 	return entry.Version, nil
 }
@@ -305,6 +316,7 @@ func (s *Store) SetWithVersion(ctx context.Context, key string, value []byte, tt
 	if entry, ok := shard.items[key]; ok {
 		s.updateEntryLocked(shard, entry, value, size, ttl)
 		s.sets.Add(1)
+		metrics.CacheOperationsTotal.WithLabelValues("set_cas", "success").Inc()
 		return entry.Version, nil
 	}
 
@@ -336,6 +348,9 @@ func (s *Store) SetWithVersion(ctx context.Context, key string, value []byte, tt
 	shard.eviction.OnAdd(key, size)
 	shard.sizeBytes += size
 	s.sets.Add(1)
+	metrics.CacheOperationsTotal.WithLabelValues("set_cas", "success").Inc()
+	metrics.CacheEntriesTotal.Inc()
+	metrics.CacheMemoryBytes.Add(float64(size))
 
 	return entry.Version, nil
 }
@@ -366,6 +381,7 @@ func (s *Store) SetReplica(ctx context.Context, key string, value []byte, versio
 		// Override version with the replicated version
 		entry.Version = version
 		s.sets.Add(1)
+		metrics.CacheOperationsTotal.WithLabelValues("set_replica", "success").Inc()
 		return true, nil
 	}
 
@@ -396,6 +412,9 @@ func (s *Store) SetReplica(ctx context.Context, key string, value []byte, versio
 	shard.eviction.OnAdd(key, size)
 	shard.sizeBytes += size
 	s.sets.Add(1)
+	metrics.CacheOperationsTotal.WithLabelValues("set_replica", "success").Inc()
+	metrics.CacheEntriesTotal.Inc()
+	metrics.CacheMemoryBytes.Add(float64(size))
 
 	// Update shard version to be at least this version to avoid conflicts with local writes
 	if version > shard.version {
@@ -418,6 +437,9 @@ func (s *Store) Delete(ctx context.Context, key string) bool {
 	deleted := s.deleteEntryLocked(shard, key)
 	if deleted {
 		s.deletes.Add(1)
+		metrics.CacheOperationsTotal.WithLabelValues("delete", "success").Inc()
+	} else {
+		metrics.CacheOperationsTotal.WithLabelValues("delete", "not_found").Inc()
 	}
 	return deleted
 }
@@ -588,6 +610,10 @@ func (s *Store) updateEntryLocked(shard *Shard, entry *Entry, value []byte, size
 	valueCopy := make([]byte, len(value))
 	copy(valueCopy, value)
 
+	// Update metrics for size change
+	metrics.CacheMemoryBytes.Sub(float64(entry.Size))
+	metrics.CacheMemoryBytes.Add(float64(size))
+
 	entry.Value = valueCopy
 	entry.Size = size
 	entry.TTL = ttl
@@ -618,6 +644,8 @@ func (s *Store) deleteEntryLocked(shard *Shard, key string) bool {
 	delete(shard.items, key)
 	shard.eviction.OnDelete(key)
 	shard.sizeBytes -= entry.Size
+	metrics.CacheEntriesTotal.Dec()
+	metrics.CacheMemoryBytes.Sub(float64(entry.Size))
 	return true
 }
 
@@ -632,6 +660,7 @@ func (s *Store) ensureCapacityLocked(shard *Shard, nextSize int64) {
 		if key, ok := shard.eviction.Evict(); ok {
 			s.deleteEntryLocked(shard, key)
 			s.evictions.Add(1)
+			metrics.CacheEvictionsTotal.WithLabelValues("capacity").Inc()
 		} else {
 			break
 		}
