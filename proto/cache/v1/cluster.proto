@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package cache.v1;
 
+import "proto/cache/v1/cache.proto";
+
 option go_package = "github.com/aminshahid573/distributed-cache/proto/cache/v1;cachev1";
 
 // ClusterService provides cluster management operations.
@@ -32,6 +34,51 @@ service InternalService {
   
   // Sync synchronizes state between nodes (anti-entropy).
   rpc Sync(SyncRequest) returns (SyncResponse);
+
+  // Gossip disseminates membership updates.
+  rpc Gossip(GossipRequest) returns (GossipResponse);
+
+  // MembershipSync synchronizes membership state.
+  rpc MembershipSync(MembershipSyncRequest) returns (MembershipSyncResponse);
+}
+
+// MembershipSyncRequest is the request for MembershipSync RPC.
+message MembershipSyncRequest {
+  // members is the list of known members.
+  repeated NodeInfo members = 1;
+}
+
+// MembershipSyncResponse is the response for MembershipSync RPC.
+message MembershipSyncResponse {
+  // members is the list of known members.
+  repeated NodeInfo members = 1;
+}
+
+// GossipRequest is the request for Gossip RPC.
+message GossipRequest {
+  // source_node is the sending node.
+  string source_node = 1;
+  
+  // messages is the list of gossip messages.
+  repeated GossipMessage messages = 2;
+}
+
+// GossipResponse is the response for Gossip RPC.
+message GossipResponse {
+  // ack indicates receipt.
+  bool ack = 1;
+}
+
+// GossipMessage represents a single gossip update.
+message GossipMessage {
+  // type is the message type (ALIVE, SUSPECT, etc).
+  int32 type = 1;
+  
+  // member contains member info.
+  NodeInfo member = 2;
+  
+  // incarnation is the version number.
+  uint64 incarnation = 3;
 }
 
 // NodeState represents the state of a cluster node.

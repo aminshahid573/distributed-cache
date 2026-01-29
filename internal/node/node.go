@@ -80,6 +80,56 @@ func (n *Node) Stop() error {
 	return nil
 }
 
+// Store returns the underlying cache store.
+func (n *Node) Store() *cache.Store {
+	return n.store
+}
+
+// HandleGet handles a GET request.
+func (n *Node) HandleGet(ctx context.Context, key string) ([]byte, bool, error) {
+	// For READ_LOCAL (default for now), just read from store
+	// Note: We might want to support READ_PRIMARY later
+	val, found := n.store.Get(ctx, key)
+	return val, found, nil
+}
+
+// HandleDelete handles a DELETE request.
+func (n *Node) HandleDelete(ctx context.Context, key string) (bool, error) {
+	// 1. Determine primary node
+	primary, ok := n.cluster.GetPrimaryNode(key)
+	if !ok {
+		return false, errors.New("no primary node found")
+	}
+
+	// 2. If not local, forward to primary (Not implemented for Delete yet)
+	if primary.ID != n.config.NodeID {
+		// TODO: Implement forwarding for Delete
+		// For now, return error or try local delete?
+		// Returning error is safer to maintain consistency
+		return false, errors.New("forwarding delete not implemented")
+	}
+
+	// 3. Delete locally
+	deleted := n.store.Delete(ctx, key)
+
+	// 4. Replicate delete
+	nodes := n.cluster.GetNodes(key)
+	for _, replica := range nodes {
+		if replica.ID == n.config.NodeID {
+			continue
+		}
+
+		n.replicator.Queue(replication.ReplicationEvent{
+			Type:      replication.EventDelete,
+			Key:       key,
+			Target:    replica.ID,
+			Timestamp: time.Now(),
+		})
+	}
+
+	return deleted, nil
+}
+
 // HandleSet handles a SET request.
 func (n *Node) HandleSet(ctx context.Context, key string, value []byte, ttl time.Duration) error {
 	// 1. Determine primary node

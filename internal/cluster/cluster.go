@@ -376,6 +376,19 @@ func (c *Cluster) AliveCount() int {
 	return c.members.AliveCount()
 }
 
+// Resolve resolves a node ID to its address (implements transport.Resolver).
+func (c *Cluster) Resolve(nodeID string) (string, error) {
+	member, ok := c.members.Get(nodeID)
+	if !ok {
+		return "", fmt.Errorf("node %s not found", nodeID)
+	}
+	// Use GRPCAddr for transport resolution
+	if member.GRPCAddr == "" {
+		return "", fmt.Errorf("node %s has no gRPC address", nodeID)
+	}
+	return member.GRPCAddr, nil
+}
+
 // HandleGossip processes incoming gossip messages.
 func (c *Cluster) HandleGossip(messages []GossipMessage) {
 	if c.gossiper != nil {

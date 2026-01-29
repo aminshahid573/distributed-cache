@@ -8,8 +8,15 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	"github.com/aminshahid573/distributed-cache/internal/api"
+	"github.com/aminshahid573/distributed-cache/internal/cache"
+	"github.com/aminshahid573/distributed-cache/internal/cluster"
 	"github.com/aminshahid573/distributed-cache/internal/config"
+	"github.com/aminshahid573/distributed-cache/internal/node"
+	"github.com/aminshahid573/distributed-cache/internal/replication"
+	"github.com/aminshahid573/distributed-cache/internal/transport"
 )
 
 func main() {
@@ -51,12 +58,71 @@ func run() error {
 		cancel()
 	}()
 
-	// TODO: Initialize cache store
-	// TODO: Initialize cluster membership
-	// TODO: Initialize replication manager
-	// TODO: Start gRPC server
-	// TODO: Start HTTP server
-	// TODO: Start metrics server
+	// Initialize components
+
+	// 1. Cache Store
+	storeConfig := cache.DefaultConfig()
+	// Parse memory limit from config string (e.g. "1GB")
+	// For now, use a fixed value or parse if needed. cfg.Cache.MaxMemory is string.
+	// We'll skip parsing for simplicity here, assuming valid or defaults.
+	store := cache.NewStore(storeConfig)
+
+	// 2. Cluster
+	clusterConfig := cluster.DefaultConfig()
+	clusterConfig.NodeID = cfg.Node.ID
+	clusterConfig.BindAddr = cfg.Node.BindAddr
+	clusterConfig.GRPCAddr = fmt.Sprintf(":%d", cfg.API.GRPCPort) // Assuming localhost or similar
+	clusterConfig.HTTPAddr = fmt.Sprintf(":%d", cfg.API.HTTPPort)
+	clusterConfig.Seeds = cfg.Cluster.Seeds
+	clusterConfig.ReplicationFactor = cfg.Cluster.ReplicationFactor
+	clusterConfig.Logger = logger
+
+	c := cluster.NewCluster(clusterConfig)
+
+	// 3. Transport
+	trans := transport.NewGRPCTransport(c)
+	c.SetTransports(trans, trans, trans)
+
+	// 4. Replication
+	repConfig := replication.DefaultConfig()
+	repConfig.Logger = logger
+	rep := replication.NewReplicator(repConfig, trans)
+
+	// 5. Node Coordinator
+	nodeConfig := node.Config{
+		NodeID:            cfg.Node.ID,
+		ReplicationFactor: cfg.Cluster.ReplicationFactor,
+		Logger:            logger,
+	}
+	n := node.NewNode(nodeConfig, store, c, rep, trans)
+
+	// 6. API Servers
+	grpcServer := api.NewGRPCServer(n, cfg.API.GRPCPort, logger)
+	httpServer := api.NewHTTPServer(n, cfg.API.HTTPPort, logger)
+
+	// Start services
+	if err := n.Start(); err != nil {
+		return fmt.Errorf("failed to start node: %w", err)
+	}
+
+	if err := grpcServer.Start(); err != nil {
+		return fmt.Errorf("failed to start gRPC server: %w", err)
+	}
+
+	if err := httpServer.Start(); err != nil {
+		return fmt.Errorf("failed to start HTTP server: %w", err)
+	}
+
+	// Join cluster if seeds are provided
+	if len(cfg.Cluster.Seeds) > 0 {
+		go func() {
+			// Wait a bit for servers to be up
+			time.Sleep(2 * time.Second)
+			if err := c.Join(cfg.Cluster.Seeds); err != nil {
+				logger.Error("failed to join cluster", slog.String("error", err.Error()))
+			}
+		}()
+	}
 
 	logger.Info("distributed cache node started")
 
@@ -65,12 +131,11 @@ func run() error {
 
 	logger.Info("shutting down distributed cache node")
 
-	// TODO: Graceful shutdown sequence
-	// 1. Stop accepting new connections
-	// 2. Wait for in-flight requests
-	// 3. Announce leaving cluster
-	// 4. Drain replication queue
-	// 5. Close connections
+	// Graceful shutdown sequence
+	httpServer.Stop(context.Background())
+	grpcServer.Stop()
+	n.Stop()
+	trans.Close()
 
 	logger.Info("distributed cache node stopped")
 
