@@ -14,6 +14,7 @@ import (
 	"github.com/aminshahid573/distributed-cache/internal/cache"
 	"github.com/aminshahid573/distributed-cache/internal/cluster"
 	"github.com/aminshahid573/distributed-cache/internal/config"
+	"github.com/aminshahid573/distributed-cache/internal/health"
 	"github.com/aminshahid573/distributed-cache/internal/node"
 	"github.com/aminshahid573/distributed-cache/internal/replication"
 	"github.com/aminshahid573/distributed-cache/internal/transport"
@@ -99,7 +100,10 @@ func run() error {
 	}
 	syncer := replication.NewSyncer(repConfig, store, syncTransport, peersFunc, logger)
 
-	// 6. Node Coordinator
+	// 6. Health Checker
+	healthChecker := health.NewChecker(store, c, rep)
+
+	// 7. Node Coordinator
 	nodeConfig := node.Config{
 		NodeID:            cfg.Node.ID,
 		ReplicationFactor: cfg.Cluster.ReplicationFactor,
@@ -107,9 +111,9 @@ func run() error {
 	}
 	n := node.NewNode(nodeConfig, store, c, rep, trans)
 
-	// 7. API Servers
+	// 8. API Servers
 	grpcServer := api.NewGRPCServer(n, cfg.API.GRPCPort, logger)
-	httpServer := api.NewHTTPServer(n, cfg.API.HTTPPort, logger)
+	httpServer := api.NewHTTPServer(n, healthChecker, cfg.API.HTTPPort, logger)
 
 	// Start services
 	if err := n.Start(); err != nil {

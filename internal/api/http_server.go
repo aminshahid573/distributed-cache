@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/aminshahid573/distributed-cache/internal/health"
 	"github.com/aminshahid573/distributed-cache/internal/logging"
 	"github.com/aminshahid573/distributed-cache/internal/node"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -16,23 +18,25 @@ import (
 
 // HTTPServer implements the HTTP API.
 type HTTPServer struct {
-	node   *node.Node
-	server *http.Server
-	logger *slog.Logger
-	port   int
+	node          *node.Node
+	server        *http.Server
+	healthChecker *health.Checker
+	logger        *slog.Logger
+	port          int
 }
 
 // NewHTTPServer creates a new HTTP server.
-func NewHTTPServer(node *node.Node, port int, logger *slog.Logger) *HTTPServer {
+func NewHTTPServer(node *node.Node, healthChecker *health.Checker, port int, logger *slog.Logger) *HTTPServer {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
 	mux := http.NewServeMux()
 	s := &HTTPServer{
-		node:   node,
-		logger: logger,
-		port:   port,
+		node:          node,
+		healthChecker: healthChecker,
+		logger:        logger,
+		port:          port,
 		server: &http.Server{
 			Addr:    fmt.Sprintf(":%d", port),
 			Handler: logging.HTTPMiddleware(logger)(mux),
@@ -151,12 +155,23 @@ func (s *HTTPServer) handleDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *HTTPServer) handleHealth(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("OK"))
+	status := s.healthChecker.CheckLiveness(r.Context())
+	writeJSON(w, status)
 }
 
 func (s *HTTPServer) handleReady(w http.ResponseWriter, r *http.Request) {
-	// TODO: Check if cluster is ready
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte("OK"))
+	status := s.healthChecker.CheckReadiness(r.Context())
+	if status.Status != "healthy" {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	} else {
+		w.WriteHeader(http.StatusOK)
+	}
+	writeJSON(w, status)
+}
+
+func writeJSON(w http.ResponseWriter, v interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		http.Error(w, "failed to encode response", http.StatusInternalServerError)
+	}
 }
