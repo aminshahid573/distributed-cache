@@ -88,7 +88,18 @@ func run() error {
 	repConfig.Logger = logger
 	rep := replication.NewReplicator(repConfig, trans)
 
-	// 5. Node Coordinator
+	// 5. Anti-Entropy Syncer
+	syncTransport := trans
+	peersFunc := func() []string {
+		var peers []string
+		for _, m := range c.Members().OtherMembers() {
+			peers = append(peers, m.GRPCAddr)
+		}
+		return peers
+	}
+	syncer := replication.NewSyncer(repConfig, store, syncTransport, peersFunc, logger)
+
+	// 6. Node Coordinator
 	nodeConfig := node.Config{
 		NodeID:            cfg.Node.ID,
 		ReplicationFactor: cfg.Cluster.ReplicationFactor,
@@ -96,7 +107,7 @@ func run() error {
 	}
 	n := node.NewNode(nodeConfig, store, c, rep, trans)
 
-	// 6. API Servers
+	// 7. API Servers
 	grpcServer := api.NewGRPCServer(n, cfg.API.GRPCPort, logger)
 	httpServer := api.NewHTTPServer(n, cfg.API.HTTPPort, logger)
 
@@ -104,6 +115,7 @@ func run() error {
 	if err := n.Start(); err != nil {
 		return fmt.Errorf("failed to start node: %w", err)
 	}
+	syncer.Start()
 
 	if err := grpcServer.Start(); err != nil {
 		return fmt.Errorf("failed to start gRPC server: %w", err)
@@ -134,6 +146,7 @@ func run() error {
 	// Graceful shutdown sequence
 	httpServer.Stop(context.Background())
 	grpcServer.Stop()
+	syncer.Stop()
 	n.Stop()
 	trans.Close()
 

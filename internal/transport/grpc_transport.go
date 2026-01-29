@@ -181,6 +181,32 @@ func (t *GRPCTransport) PushPull(ctx context.Context, addr string, local []*clus
 	return remote, nil
 }
 
+func (t *GRPCTransport) Sync(ctx context.Context, addr string, keys []string) ([]replication.SyncItem, error) {
+	conn, err := t.getConn(addr)
+	if err != nil {
+		return nil, err
+	}
+
+	client := cachev1.NewInternalServiceClient(conn)
+	resp, err := client.Sync(ctx, &cachev1.SyncRequest{
+		Keys: keys,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]replication.SyncItem, len(resp.Items))
+	for i, item := range resp.Items {
+		items[i] = replication.SyncItem{
+			Key:     item.Key,
+			Value:   item.Value,
+			Version: item.Version,
+			TTL:     time.Duration(item.TtlRemainingMs) * time.Millisecond,
+		}
+	}
+	return items, nil
+}
+
 // --- cluster.JoinTransport ---
 
 func (t *GRPCTransport) Join(ctx context.Context, seedAddr string, self *cluster.Member) ([]*cluster.Member, error) {

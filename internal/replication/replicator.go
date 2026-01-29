@@ -42,6 +42,14 @@ type ReplicationEvent struct {
 	Timestamp time.Time
 }
 
+// SyncItem represents a single item for synchronization.
+type SyncItem struct {
+	Key     string
+	Value   []byte
+	Version uint64
+	TTL     time.Duration
+}
+
 // Transport defines the interface for sending replication events.
 type Transport interface {
 	// Replicate sends an event to a target node.
