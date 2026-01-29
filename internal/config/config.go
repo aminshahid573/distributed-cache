@@ -98,10 +98,10 @@ type SecurityConfig struct {
 	TLSEnabled bool
 
 	// TLSCertFile is the path to the TLS certificate.
-	TLSCertFile string
+	CertFile string
 
 	// TLSKeyFile is the path to the TLS key.
-	TLSKeyFile string
+	KeyFile string
 
 	// AuthToken is the token for client authentication.
 	// If empty, authentication is disabled.
@@ -148,10 +148,10 @@ func Default() *Config {
 			MaxRequestSize: 10 << 20, // 10MB
 		},
 		Security: SecurityConfig{
-			TLSEnabled:  false,
-			TLSCertFile: "",
-			TLSKeyFile:  "",
-			AuthToken:   "",
+			TLSEnabled: false,
+			CertFile:   "",
+			KeyFile:    "",
+			AuthToken:  "",
 		},
 		Observability: ObservabilityConfig{
 			MetricsPort: 9090,
@@ -180,8 +180,8 @@ func Load() (*Config, error) {
 	flag.IntVar(&cfg.API.HTTPPort, "http-port", cfg.API.HTTPPort, "HTTP port (env: HTTP_PORT)")
 
 	flag.BoolVar(&cfg.Security.TLSEnabled, "tls-enabled", cfg.Security.TLSEnabled, "Enable TLS (env: TLS_ENABLED)")
-	flag.StringVar(&cfg.Security.TLSCertFile, "tls-cert", cfg.Security.TLSCertFile, "TLS cert file (env: TLS_CERT)")
-	flag.StringVar(&cfg.Security.TLSKeyFile, "tls-key", cfg.Security.TLSKeyFile, "TLS key file (env: TLS_KEY)")
+	flag.StringVar(&cfg.Security.CertFile, "tls-cert", cfg.Security.CertFile, "TLS cert file (env: TLS_CERT)")
+	flag.StringVar(&cfg.Security.KeyFile, "tls-key", cfg.Security.KeyFile, "TLS key file (env: TLS_KEY)")
 	flag.StringVar(&cfg.Security.AuthToken, "auth-token", cfg.Security.AuthToken, "Auth token (env: AUTH_TOKEN)")
 
 	flag.IntVar(&cfg.Observability.MetricsPort, "metrics-port", cfg.Observability.MetricsPort, "Metrics port (env: METRICS_PORT)")
@@ -236,10 +236,10 @@ func (c *Config) loadFromEnv() {
 		c.Security.TLSEnabled = v == "true" || v == "1"
 	}
 	if v := os.Getenv("TLS_CERT"); v != "" {
-		c.Security.TLSCertFile = v
+		c.Security.CertFile = v
 	}
 	if v := os.Getenv("TLS_KEY"); v != "" {
-		c.Security.TLSKeyFile = v
+		c.Security.KeyFile = v
 	}
 	if v := os.Getenv("AUTH_TOKEN"); v != "" {
 		c.Security.AuthToken = v

@@ -17,6 +17,7 @@ import (
 	"github.com/aminshahid573/distributed-cache/internal/health"
 	"github.com/aminshahid573/distributed-cache/internal/node"
 	"github.com/aminshahid573/distributed-cache/internal/replication"
+	"github.com/aminshahid573/distributed-cache/internal/security"
 	"github.com/aminshahid573/distributed-cache/internal/transport"
 )
 
@@ -112,7 +113,16 @@ func run() error {
 	n := node.NewNode(nodeConfig, store, c, rep, trans)
 
 	// 8. API Servers
-	grpcServer := api.NewGRPCServer(n, cfg.API.GRPCPort, logger)
+	tlsConfig := security.Config{
+		TLSEnabled: cfg.Security.TLSEnabled,
+		CertFile:   cfg.Security.CertFile,
+		KeyFile:    cfg.Security.KeyFile,
+	}
+	authConfig := security.AuthConfig{
+		Token: cfg.Security.AuthToken,
+	}
+
+	grpcServer := api.NewGRPCServer(n, cfg.API.GRPCPort, logger, tlsConfig, authConfig)
 	httpServer := api.NewHTTPServer(n, healthChecker, cfg.API.HTTPPort, logger)
 
 	// Start services

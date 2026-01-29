@@ -11,9 +11,11 @@ import (
 	"github.com/aminshahid573/distributed-cache/internal/cache"
 	"github.com/aminshahid573/distributed-cache/internal/logging"
 	"github.com/aminshahid573/distributed-cache/internal/node"
+	"github.com/aminshahid573/distributed-cache/internal/security"
 	cachev1 "github.com/aminshahid573/distributed-cache/proto/cache/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 )
 
@@ -23,22 +25,26 @@ type GRPCServer struct {
 	cachev1.UnimplementedClusterServiceServer
 	cachev1.UnimplementedInternalServiceServer
 
-	node   *node.Node
-	server *grpc.Server
-	logger *slog.Logger
-	port   int
+	node    *node.Node
+	server  *grpc.Server
+	logger  *slog.Logger
+	port    int
+	tlsCfg  security.Config
+	authCfg security.AuthConfig
 }
 
 // NewGRPCServer creates a new gRPC server.
-func NewGRPCServer(node *node.Node, port int, logger *slog.Logger) *GRPCServer {
+func NewGRPCServer(node *node.Node, port int, logger *slog.Logger, tlsCfg security.Config, authCfg security.AuthConfig) *GRPCServer {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
 	return &GRPCServer{
-		node:   node,
-		logger: logger,
-		port:   port,
+		node:    node,
+		logger:  logger,
+		port:    port,
+		tlsCfg:  tlsCfg,
+		authCfg: authCfg,
 	}
 }
 
@@ -49,9 +55,53 @@ func (s *GRPCServer) Start() error {
 		return fmt.Errorf("failed to listen: %w", err)
 	}
 
-	s.server = grpc.NewServer(
+	opts := []grpc.ServerOption{
 		grpc.UnaryInterceptor(logging.GRPCMiddlewareUnary(s.logger)),
-	)
+	}
+
+	// TLS
+	if s.tlsCfg.TLSEnabled {
+		tlsConfig, err := security.LoadTLSConfig(s.tlsCfg)
+		if err != nil {
+			return fmt.Errorf("failed to load TLS config: %w", err)
+		}
+		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsConfig)))
+	}
+
+	// Auth
+	if s.authCfg.Token != "" {
+		opts = append(opts, grpc.ChainUnaryInterceptor(
+			logging.GRPCMiddlewareUnary(s.logger), // Logging first
+			security.UnaryAuthInterceptor(s.authCfg),
+		))
+	} else {
+		// Just logging if no auth
+		// Wait, we appended logging in initial opts already.
+		// If we use Chain, we should use it for all.
+		// Let's refactor opts construction.
+	}
+
+	// Reset opts to build chain cleanly
+	interceptors := []grpc.UnaryServerInterceptor{
+		logging.GRPCMiddlewareUnary(s.logger),
+	}
+	if s.authCfg.Token != "" {
+		interceptors = append(interceptors, security.UnaryAuthInterceptor(s.authCfg))
+	}
+
+	opts = []grpc.ServerOption{
+		grpc.ChainUnaryInterceptor(interceptors...),
+	}
+
+	if s.tlsCfg.TLSEnabled {
+		tlsConfig, err := security.LoadTLSConfig(s.tlsCfg)
+		if err != nil {
+			return fmt.Errorf("failed to load TLS config: %w", err)
+		}
+		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsConfig)))
+	}
+
+	s.server = grpc.NewServer(opts...)
 	cachev1.RegisterCacheServiceServer(s.server, s)
 	cachev1.RegisterClusterServiceServer(s.server, s)
 	cachev1.RegisterInternalServiceServer(s.server, s)
