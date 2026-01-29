@@ -3,6 +3,7 @@ module github.com/aminshahid573/distributed-cache
 go 1.25.5
 
 require (
+	github.com/google/uuid v1.6.0
 	github.com/prometheus/client_golang v1.23.2
 	google.golang.org/grpc v1.78.0
 	google.golang.org/protobuf v1.36.10

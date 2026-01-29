@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/aminshahid573/distributed-cache/internal/logging"
 	"github.com/aminshahid573/distributed-cache/internal/node"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -34,7 +35,7 @@ func NewHTTPServer(node *node.Node, port int, logger *slog.Logger) *HTTPServer {
 		port:   port,
 		server: &http.Server{
 			Addr:    fmt.Sprintf(":%d", port),
-			Handler: mux,
+			Handler: logging.HTTPMiddleware(logger)(mux),
 		},
 	}
 

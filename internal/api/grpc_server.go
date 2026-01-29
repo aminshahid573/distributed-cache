@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aminshahid573/distributed-cache/internal/cache"
+	"github.com/aminshahid573/distributed-cache/internal/logging"
 	"github.com/aminshahid573/distributed-cache/internal/node"
 	cachev1 "github.com/aminshahid573/distributed-cache/proto/cache/v1"
 	"google.golang.org/grpc"
@@ -48,7 +49,9 @@ func (s *GRPCServer) Start() error {
 		return fmt.Errorf("failed to listen: %w", err)
 	}
 
-	s.server = grpc.NewServer()
+	s.server = grpc.NewServer(
+		grpc.UnaryInterceptor(logging.GRPCMiddlewareUnary(s.logger)),
+	)
 	cachev1.RegisterCacheServiceServer(s.server, s)
 	cachev1.RegisterClusterServiceServer(s.server, s)
 	cachev1.RegisterInternalServiceServer(s.server, s)
