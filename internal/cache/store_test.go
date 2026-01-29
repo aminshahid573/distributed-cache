@@ -17,7 +17,7 @@ func TestStore_GetSet(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 
-	err := s.Set(ctx, "foo", []byte("bar"), 0)
+	_, err := s.Set(ctx, "foo", []byte("bar"), 0)
 	if err != nil {
 		t.Fatalf("Set failed: %v", err)
 	}
@@ -354,19 +354,31 @@ func TestStore_SetWithVersion_CAS(t *testing.T) {
 	entry, _ := s.GetEntry(ctx, "key")
 
 	// CAS with correct version should succeed
-	err := s.SetWithVersion(ctx, "key", []byte("v2"), 0, entry.Version)
+	_, err := s.SetWithVersion(ctx, "key", []byte("v2"), 0, entry.Version)
 	if err != nil {
 		t.Errorf("expected CAS to succeed, got %v", err)
 	}
 
 	// CAS with wrong version should fail
-	err = s.SetWithVersion(ctx, "key", []byte("v3"), 0, entry.Version)
+	_, err = s.SetWithVersion(ctx, "key", []byte("v3"), 0, entry.Version)
 	if err != ErrVersionMismatch {
 		t.Errorf("expected ErrVersionMismatch, got %v", err)
 	}
 
 	// CAS on non-existent key should fail
-	err = s.SetWithVersion(ctx, "nonexistent", []byte("v1"), 0, 1)
+	_, err = s.SetWithVersion(ctx, "nonexistent", []byte("v1"), 0, 1)
+	if err != ErrKeyNotFound {
+		t.Errorf("expected ErrKeyNotFound, got %v", err)
+	}
+
+	// CAS with wrong version should fail
+	_, err = s.SetWithVersion(ctx, "key", []byte("v3"), 0, entry.Version)
+	if err != ErrVersionMismatch {
+		t.Errorf("expected ErrVersionMismatch, got %v", err)
+	}
+
+	// CAS on non-existent key should fail
+	_, err = s.SetWithVersion(ctx, "nonexistent", []byte("v1"), 0, 1)
 	if err != ErrKeyNotFound {
 		t.Errorf("expected ErrKeyNotFound, got %v", err)
 	}
@@ -414,7 +426,7 @@ func TestStore_ClosedStore(t *testing.T) {
 
 	s.Close()
 
-	err := s.Set(ctx, "key", []byte("value"), 0)
+	_, err := s.Set(ctx, "key", []byte("value"), 0)
 	if err != ErrStoreClosed {
 		t.Errorf("expected ErrStoreClosed, got %v", err)
 	}

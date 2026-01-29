@@ -223,9 +223,9 @@ func (s *Store) GetEntry(ctx context.Context, key string) (*Entry, error) {
 }
 
 // Set stores a value in the cache.
-func (s *Store) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
+func (s *Store) Set(ctx context.Context, key string, value []byte, ttl time.Duration) (uint64, error) {
 	if s.closed.Load() {
-		return ErrStoreClosed
+		return 0, ErrStoreClosed
 	}
 
 	// Apply default TTL if not specified
@@ -243,7 +243,7 @@ func (s *Store) Set(ctx context.Context, key string, value []byte, ttl time.Dura
 	if entry, ok := shard.items[key]; ok {
 		s.updateEntryLocked(shard, entry, value, size, ttl)
 		s.sets.Add(1)
-		return nil
+		return entry.Version, nil
 	}
 
 	// Evict items if we're over the memory limit
@@ -277,13 +277,13 @@ func (s *Store) Set(ctx context.Context, key string, value []byte, ttl time.Dura
 	shard.sizeBytes += size
 	s.sets.Add(1)
 
-	return nil
+	return entry.Version, nil
 }
 
 // SetWithVersion stores a value with a specific version (for CAS operations).
-func (s *Store) SetWithVersion(ctx context.Context, key string, value []byte, ttl time.Duration, expectedVersion uint64) error {
+func (s *Store) SetWithVersion(ctx context.Context, key string, value []byte, ttl time.Duration, expectedVersion uint64) (uint64, error) {
 	if s.closed.Load() {
-		return ErrStoreClosed
+		return 0, ErrStoreClosed
 	}
 
 	shard := s.getShard(key)
@@ -293,10 +293,10 @@ func (s *Store) SetWithVersion(ctx context.Context, key string, value []byte, tt
 	if expectedVersion > 0 {
 		entry, ok := shard.items[key]
 		if !ok {
-			return ErrKeyNotFound
+			return 0, ErrKeyNotFound
 		}
 		if entry.Version != expectedVersion {
-			return ErrVersionMismatch
+			return 0, ErrVersionMismatch
 		}
 	}
 
@@ -305,7 +305,7 @@ func (s *Store) SetWithVersion(ctx context.Context, key string, value []byte, tt
 	if entry, ok := shard.items[key]; ok {
 		s.updateEntryLocked(shard, entry, value, size, ttl)
 		s.sets.Add(1)
-		return nil
+		return entry.Version, nil
 	}
 
 	s.ensureCapacityLocked(shard, size)
@@ -337,7 +337,72 @@ func (s *Store) SetWithVersion(ctx context.Context, key string, value []byte, tt
 	shard.sizeBytes += size
 	s.sets.Add(1)
 
-	return nil
+	return entry.Version, nil
+}
+
+// SetReplica sets a value with a specific version (used for replication).
+// It implements Last-Writer-Wins (LWW) conflict resolution.
+func (s *Store) SetReplica(ctx context.Context, key string, value []byte, version uint64, ttl time.Duration) (bool, error) {
+	if s.closed.Load() {
+		return false, ErrStoreClosed
+	}
+
+	shard := s.getShard(key)
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+
+	// Check LWW
+	if entry, ok := shard.items[key]; ok {
+		if version <= entry.Version {
+			// Stale update, ignore
+			return false, nil
+		}
+	}
+
+	size := estimateEntrySize(key, value)
+
+	if entry, ok := shard.items[key]; ok {
+		s.updateEntryLocked(shard, entry, value, size, ttl)
+		// Override version with the replicated version
+		entry.Version = version
+		s.sets.Add(1)
+		return true, nil
+	}
+
+	s.ensureCapacityLocked(shard, size)
+
+	now := time.Now()
+	var expiresAt time.Time
+	if ttl > 0 {
+		expiresAt = now.Add(ttl)
+	}
+
+	valueCopy := make([]byte, len(value))
+	copy(valueCopy, value)
+
+	entry := &Entry{
+		Key:         key,
+		Value:       valueCopy,
+		Size:        size,
+		TTL:         ttl,
+		ExpiresAt:   expiresAt,
+		CreatedAt:   now,
+		AccessedAt:  now,
+		AccessCount: 1,
+		Version:     version,
+	}
+
+	shard.items[key] = entry
+	shard.eviction.OnAdd(key, size)
+	shard.sizeBytes += size
+	s.sets.Add(1)
+
+	// Update shard version to be at least this version to avoid conflicts with local writes
+	if version > shard.version {
+		shard.version = version
+	}
+
+	return true, nil
 }
 
 // Delete removes an entry from the cache.
@@ -400,7 +465,7 @@ func (s *Store) MGet(ctx context.Context, keys []string) map[string][]byte {
 // MSet stores multiple key-value pairs.
 func (s *Store) MSet(ctx context.Context, items map[string][]byte, ttl time.Duration) error {
 	for key, value := range items {
-		if err := s.Set(ctx, key, value, ttl); err != nil {
+		if _, err := s.Set(ctx, key, value, ttl); err != nil {
 			return err
 		}
 	}
