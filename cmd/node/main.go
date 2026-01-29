@@ -142,10 +142,17 @@ func run() error {
 	// Join cluster if seeds are provided
 	if len(cfg.Cluster.Seeds) > 0 {
 		go func() {
-			// Wait a bit for servers to be up
-			time.Sleep(2 * time.Second)
-			if err := c.Join(cfg.Cluster.Seeds); err != nil {
-				logger.Error("failed to join cluster", slog.String("error", err.Error()))
+			// Retry loop for joining cluster
+			for {
+				// Wait a bit for servers to be up
+				time.Sleep(2 * time.Second)
+
+				if err := c.Join(cfg.Cluster.Seeds); err != nil {
+					logger.Error("failed to join cluster, retrying...", slog.String("error", err.Error()))
+					continue
+				}
+				logger.Info("successfully joined cluster")
+				break
 			}
 		}()
 	}
