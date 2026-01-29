@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cache
+spec:
+  serviceName: "cache-headless"
+  replicas: 3
+  selector:
+    matchLabels:
+      app: cache
+  template:
+    metadata:
+      labels:
+        app: cache
+    spec:
+      containers:
+      - name: cache
+        image: cache:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 7000
+          name: gossip
+        - containerPort: 8080
+          name: http
+        - containerPort: 9000
+          name: grpc
+        - containerPort: 9090
+          name: metrics
+        env:
+        - name: NODE_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        # Use headless service DNS for discovery
+        - name: CLUSTER_SEEDS
+          value: "cache-0.cache-headless:7000,cache-1.cache-headless:7000,cache-2.cache-headless:7000"
+        - name: BIND_ADDR
+          value: "0.0.0.0:7000"
+        # Advertise hostname (stable DNS)
+        - name: ADVERTISE_ADDR
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        # We need to append the service domain to ADVERTISE_ADDR. 
+        # Standard k8s expansion doesn't support string concatenation easily in env.
+        # We'll use a startup script or assume ADVERTISE_ADDR can be just hostname if DNS search domains are set correctly?
+        # Typically we want FQDN: cache-0.cache-headless.default.svc.cluster.local:7000
+        # For simplicity, we can let the application construct it or rely on the fact that peers can resolve short names within the same namespace.
+        
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+        
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        
+        volumeMounts:
+        - name: config
+          mountPath: /etc/cache
+      
+      volumes:
+      - name: config
+        configMap:
+          name: cache-config

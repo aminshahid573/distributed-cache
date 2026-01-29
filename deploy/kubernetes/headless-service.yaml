@@ -1,0 +1,18 @@
+# Headless service for stable DNS entries of StatefulSet members
+apiVersion: v1
+kind: Service
+metadata:
+  name: cache-headless
+  labels:
+    app: cache
+spec:
+  ports:
+  - name: gossip
+    port: 7000
+    targetPort: 7000
+  - name: grpc
+    port: 9000
+    targetPort: 9000
+  clusterIP: None
+  selector:
+    app: cache

@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cache-config
+data:
+  # Configuration file structure matching config.Config
+  # We rely on environment variables mostly, but this can be mounted if file-based config is needed
+  # For now, we'll keep it simple or empty if everything is via env vars
+  config.yaml: |
+    node:
+      bind_addr: "0.0.0.0:7000"
+    cluster:
+      replication_factor: 2
+      probe_interval: "1s"
+    cache:
+      max_memory: 1073741824 # 1GB
+      eviction_policy: "lru"
+    api:
+      grpc_port: 9000
+      http_port: 8080
+    observability:
+      log_level: "info"
+      log_format: "json"
