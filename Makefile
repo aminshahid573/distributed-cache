@@ -1,14 +1,15 @@
-.PHONY: build test lint clean proto docker run help
+.PHONY: build build-all test lint clean proto docker-build docker-run k8s-apply k8s-delete run help
 
 # Build variables
 BINARY_NAME := cache-node
+CLI_NAME := cache-cli
 BUILD_DIR := bin
 GO := go
 GOFLAGS := -v
 LDFLAGS := -s -w
 
 # Docker variables
-DOCKER_IMAGE := distributed-cache
+DOCKER_IMAGE := cache
 DOCKER_TAG := latest
 
 # Default target
@@ -29,7 +30,7 @@ build:
 
 ## build-all: Build all binaries (node and cli)
 build-all: build
-	$(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/cache-cli ./cmd/cli
+	$(GO) build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(CLI_NAME) ./cmd/cli
 
 ## test: Run all tests
 test:
@@ -93,9 +94,25 @@ run-dev: build
 docker-build:
 	docker build -t $(DOCKER_IMAGE):$(DOCKER_TAG) -f deploy/docker/Dockerfile .
 
-## docker-run: Run Docker container
+## docker-run: Run Docker container (single node)
 docker-run:
-	docker run -p 8080:8080 -p 9000:9000 -p 9090:9090 $(DOCKER_IMAGE):$(DOCKER_TAG)
+	docker run -p 8080:8080 -p 9000:9000 -p 9090:9090 \
+		-e LOG_LEVEL=debug \
+		$(DOCKER_IMAGE):$(DOCKER_TAG)
+
+## k8s-apply: Apply Kubernetes manifests
+k8s-apply:
+	kubectl apply -f deploy/kubernetes/configmap.yaml
+	kubectl apply -f deploy/kubernetes/headless-service.yaml
+	kubectl apply -f deploy/kubernetes/service.yaml
+	kubectl apply -f deploy/kubernetes/statefulset.yaml
+
+## k8s-delete: Delete Kubernetes resources
+k8s-delete:
+	kubectl delete -f deploy/kubernetes/statefulset.yaml
+	kubectl delete -f deploy/kubernetes/service.yaml
+	kubectl delete -f deploy/kubernetes/headless-service.yaml
+	kubectl delete -f deploy/kubernetes/configmap.yaml
 
 ## deps: Download dependencies
 deps:
